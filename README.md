@@ -31,6 +31,18 @@ sin duplicados ni asignar al responsable como su propio supervisor. Si no existe
 reemplazo elegible, se retira el vínculo inactivo sin bloquear el cambio de estado.
 La reparación queda registrada en el historial como automática.
 
+## Rama de contado del chatbot de ventas
+
+Web y canales de mensajería comparten la decisión contado/crédito. Se toma de
+las respuestas del cliente, no de las preguntas del asistente, y se conserva
+aunque el mensaje donde eligió contado ya no esté en los últimos 20 turnos.
+Para contado se omiten cuota inicial, reportes, ingresos, ocupación y demás
+preguntas del perfil crediticio; se continúa con vehículo y contacto faltante.
+La regla también aplica a instrucciones personalizadas de ventas, pero no cambia
+el bot de compras de vehículos. Un cambio explícito posterior a crédito permite
+retomar ese perfil. Hay una protección de salida para no enviar las preguntas
+financieras detectadas en respuestas de contado.
+
 ## 🛠️ Tecnologías
 
 ### Backend

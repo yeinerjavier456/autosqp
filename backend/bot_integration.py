@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 import lead_assignment
 import models
+from chat_payment_flow import CASH_FLOW_RULES, sales_chat_messages, guard_cash_reply
 
 
 DIRECT_CONTACT_NUMBER = "3227704222"
@@ -410,6 +411,7 @@ def build_channel_system_prompt(bot_name: str, channel: str = WHATSAPP_CHANNEL_S
             custom_prompt.strip()
             + "\n\n"
             + f"Tu nombre visible es {bot_name}. Nunca digas que eres un bot, IA o asistente automático."
+            + (CASH_FLOW_RULES if channel == WHATSAPP_CHANNEL_SALES else '')
         )
 
     if channel == WHATSAPP_CHANNEL_PURCHASES:
@@ -443,8 +445,9 @@ def build_channel_system_prompt(bot_name: str, channel: str = WHATSAPP_CHANNEL_S
         "10) lugar de residencia, 11) ingresos mensuales. "
         "Si el cliente no desea dejar correo, continúa el proceso sin insistir. "
         f"Si te piden un número directo de contacto, comparte este: {DIRECT_CONTACT_NUMBER}. "
-        "No inventes información ni cierres el perfilado hasta tener nombre y teléfono, y luego sigue pidiendo el resto de datos. "
+        "No inventes información: reúne nombre, teléfono y vehículo. El resto del perfil financiero solo aplica si la compra es a crédito. "
         "Cuando el cliente pregunte por carros disponibles, consulta el inventario y comparte hasta 5 opciones con el enlace https://autosqp.com/autos."
+        + CASH_FLOW_RULES
     )
 
 
@@ -655,11 +658,11 @@ def store_conversation_message(
     return message, True
 
 
-def build_ai_history(db: Session, conversation_id: int, limit: int = 20) -> list[Dict[str, str]]:
+def build_ai_history(db: Session, conversation_id: int, limit: Optional[int] = 20) -> list[Dict[str, str]]:
     messages = db.query(models.Message).filter(
         models.Message.conversation_id == conversation_id
     ).order_by(models.Message.created_at.asc()).all()
-    relevant_messages = messages[-limit:]
+    relevant_messages = messages if limit is None else messages[-limit:]
     history = []
     for message in relevant_messages:
         role = "user" if message.sender_type == "lead" else "assistant"
@@ -906,8 +909,11 @@ def _process_channel_bot_message_locked(
         assistant_reply = build_inventory_response(db, company_id)
     elif api_key:
         system_prompt = build_channel_system_prompt(bot_name, channel, custom_prompt)
-        chat_messages = [{"role": "system", "content": system_prompt}]
-        chat_messages.extend(build_ai_history(db, conversation.id))
+        if channel == WHATSAPP_CHANNEL_SALES:
+            chat_messages, payment_mode = sales_chat_messages(system_prompt, build_ai_history(db, conversation.id, limit=None))
+        else:
+            chat_messages = [{"role": "system", "content": system_prompt}]
+            chat_messages.extend(build_ai_history(db, conversation.id))
         try:
             assistant_reply = call_openai_chat_with_fallback(
                 api_key,
@@ -915,6 +921,8 @@ def _process_channel_bot_message_locked(
                 chat_messages,
                 env_fallback_key,
             )
+            if channel == WHATSAPP_CHANNEL_SALES:
+                assistant_reply = guard_cash_reply(assistant_reply, payment_mode)
         except requests.HTTPError as exc:
             status_code = exc.response.status_code if exc.response is not None else 500
             if status_code == 401:

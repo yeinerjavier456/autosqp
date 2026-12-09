@@ -41,6 +41,7 @@ from public_website import ContactMessage, inventory_page, submit_contact, clien
 import website_content
 from dashboard_management import management_metrics, management_transition_leads
 from lead_maintenance import parse_lead_entry_date, repair_inactive_supervisors
+from chat_payment_flow import sales_chat_messages, guard_cash_reply
 
 # Create tables
 models.Base.metadata.create_all(bind=engine)
@@ -11657,13 +11658,13 @@ def _public_chat_message_locked(
     if is_inventory_request(user_message):
         assistant_reply = build_inventory_response(db, session.company_id)
     else:
-        chat_messages = [{"role": "system", "content": system_prompt}]
-        for msg in history[-20:]:
-            if msg.role in ["user", "assistant"]:
-                chat_messages.append({"role": msg.role, "content": msg.content})
+        chat_messages, payment_mode = sales_chat_messages(system_prompt, [
+            {"role": msg.role, "content": msg.content} for msg in history if msg.role in ["user", "assistant"]
+        ])
 
         try:
             assistant_reply = call_openai_chat_with_fallback(api_key, model_name, chat_messages, env_fallback_key)
+            assistant_reply = guard_cash_reply(assistant_reply, payment_mode)
         except requests.HTTPError as exc:
             status_code = exc.response.status_code if exc.response is not None else 500
             if status_code == 401:
