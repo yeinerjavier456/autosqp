@@ -11,6 +11,26 @@ AutosQP es una plataforma integral SaaS para la gestión de concesionarios de ve
 *   **Analítica**: Dashboard con gráficas y estadísticas de rendimiento.
 *   **Diseño Moderno**: Interfaz React con TailwindCSS.
 
+## Fecha de ingreso y supervisión de leads antiguos
+
+Los administradores pueden definir la fecha de ingreso al crear un lead o en
+«Datos del lead → Guardar datos». Se muestra y se ingresa en horario de Bogotá;
+la base de datos conserva UTC. La antigüedad de las tarjetas usa esa fecha y
+conserva las prioridades visuales existentes de crédito y compra.
+
+La plantilla Excel incluye «Fecha de ingreso». Un archivo exportado también
+puede actualizar su columna «Fecha de creación». Se admiten fechas de Excel,
+DD/MM/AAAA HH:MM e ISO; vacío conserva la fecha al actualizar y usa la actual al
+crear. Las fechas inválidas/futuras generan error de fila. Actualizar datos sin
+cambiar estado no reinicia el tiempo del estado ni altera las fechas del historial.
+
+Al sincronizar un equipo, los supervisores inactivos se reemplazan por activos
+de la misma empresa: primero del mismo rol, después con supervisión habilitada,
+y finalmente administradores. Se conservan los supervisores activos existentes,
+sin duplicados ni asignar al responsable como su propio supervisor. Si no existe
+reemplazo elegible, se retira el vínculo inactivo sin bloquear el cambio de estado.
+La reparación queda registrada en el historial como automática.
+
 ## 🛠️ Tecnologías
 
 ### Backend

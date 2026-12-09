@@ -772,8 +772,10 @@ class LeadBase(BaseModel):
 
 class LeadCreate(LeadBase):
     board_scope: Optional[str] = None
+    created_at: Optional[datetime] = None
 
 class LeadUpdate(BaseModel):
+    created_at: Optional[datetime] = None
     board_scope: Optional[str] = None
     name: Optional[str] = None
     email: Optional[str] = None

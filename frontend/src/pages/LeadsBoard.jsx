@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationsContext';
 import Swal from 'sweetalert2';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { formatBogotaDateTime } from '../utils/dateTime';
+import { formatBogotaDateTime, formatBogotaDateTimeForInput, buildSafeDate } from '../utils/dateTime';
 import {
     COLOMBIA_CITY_OPTIONS,
     VEHICLE_BRANDS,
@@ -1137,8 +1137,8 @@ const LeadCard = ({ lead, status, onDragStart, onViewHistory, onShowDuplicates, 
             };
         }
 
-        const createdDate = new Date(createdAt);
-        if (Number.isNaN(createdDate.getTime())) {
+        const createdDate = buildSafeDate(createdAt);
+        if (!createdDate) {
             return {
                 cardClassName: 'bg-white',
                 borderClassName: 'border-slate-200',
@@ -1907,6 +1907,7 @@ const HistoryModal = ({ lead, onClose, onUpdate, onUpdateContact, onSaveSupervis
     const [editableLeadName, setEditableLeadName] = useState(lead?.name || '');
     const [editableLeadEmail, setEditableLeadEmail] = useState(lead?.email || '');
     const [editableLeadPhone, setEditableLeadPhone] = useState(lead?.phone || '');
+    const [editableLeadEntryDate, setEditableLeadEntryDate] = useState(formatBogotaDateTimeForInput(lead?.created_at));
     const [savingContactInfo, setSavingContactInfo] = useState(false);
     const supervisorSyncKey = JSON.stringify(getLeadSupervisorIds(lead));
     useEffect(() => {
@@ -1922,6 +1923,7 @@ const HistoryModal = ({ lead, onClose, onUpdate, onUpdateContact, onSaveSupervis
         setEditableLeadName(lead?.name || '');
         setEditableLeadEmail(lead?.email || '');
         setEditableLeadPhone(lead?.phone || '');
+        setEditableLeadEntryDate(formatBogotaDateTimeForInput(lead?.created_at));
         setHasVehicle(typeof lead?.process_detail?.has_vehicle === 'boolean' ? lead.process_detail.has_vehicle : null);
         setSelectedVehicleId(lead?.process_detail?.vehicle_id || '');
         setDesiredVehicle(lead?.process_detail?.desired_vehicle || '');
@@ -1935,7 +1937,7 @@ const HistoryModal = ({ lead, onClose, onUpdate, onUpdateContact, onSaveSupervis
         setDeliveryScheduledAt(lead?.process_detail?.delivery_scheduled_at || '');
         setDeliveryScheduledNote(lead?.process_detail?.delivery_scheduled_note || '');
         setEmbeddedWhatsappCall(null);
-    }, [lead?.id, lead?.assigned_to?.id, lead?.assigned_to_id, supervisorSyncKey]);
+    }, [lead?.id, lead?.assigned_to?.id, lead?.assigned_to_id, lead?.created_at, supervisorSyncKey]);
 
     useEffect(() => {
         if (lead && lead.id) {
@@ -3141,6 +3143,8 @@ const HistoryModal = ({ lead, onClose, onUpdate, onUpdateContact, onSaveSupervis
                 name: normalizedName,
                 email: normalizedEmail || null,
                 phone: normalizedPhone || null,
+                ...(isCompanyAdmin && editableLeadEntryDate && editableLeadEntryDate !== formatBogotaDateTimeForInput(lead?.created_at)
+                    ? { created_at: `${editableLeadEntryDate}:00-05:00` } : {}),
                 ...(canModifyLead ? { process_detail: buildCurrentProcessDetailPayload() } : {}),
             });
         } catch (error) {
@@ -3317,6 +3321,10 @@ const HistoryModal = ({ lead, onClose, onUpdate, onUpdateContact, onSaveSupervis
                                         {getLeadStatusLabel(normalizeLeadStatus(lead.status))}
                                     </div>
                                 </div>
+                                <label className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Fecha de ingreso · Bogotá
+                                    <input aria-label="Fecha de ingreso del lead" type="datetime-local" value={editableLeadEntryDate} max={formatBogotaDateTimeForInput(new Date().toISOString())} disabled={!isCompanyAdmin || savingContactInfo} onChange={event => setEditableLeadEntryDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-700 disabled:opacity-60" />
+                                    <span className="mt-1 block text-[10px] font-normal normal-case">La antigüedad y sus colores usan esta fecha. Solo los administradores pueden editarla.</span>
+                                </label>
                             </div>
                         </div>
                     </div>
@@ -4697,6 +4705,7 @@ const LeadsBoard = ({ boardMode = 'general' }) => {
     const [checkingDuplicate, setCheckingDuplicate] = useState(false);
     const [newLeadForm, setNewLeadForm] = useState({
         name: '',
+        created_at: '',
         email: '',
         phone: '',
         source: boardMode === 'ally' ? 'referral' : 'web',
@@ -4908,6 +4917,8 @@ const LeadsBoard = ({ boardMode = 'general' }) => {
                 company_id: user?.company_id || 1,
                 board_scope: boardMode,
             };
+            if (canExportLeads && newLeadForm.created_at) payload.created_at = `${newLeadForm.created_at}:00-05:00`;
+            else delete payload.created_at;
 
             if (newLeadForm.assigned_to_id) {
                 payload.assigned_to_id = parseInt(newLeadForm.assigned_to_id, 10);
@@ -5507,6 +5518,9 @@ const LeadsBoard = ({ boardMode = 'general' }) => {
                         name: updatedLead.name,
                         email: updatedLead.email,
                         phone: updatedLead.phone,
+                        created_at: updatedLead.created_at ?? lead.created_at,
+                        supervisors: updatedLead.supervisors ?? lead.supervisors,
+                        supervisor_ids: updatedLead.supervisor_ids ?? lead.supervisor_ids,
                         process_detail: updatedLead.process_detail ?? lead.process_detail,
                     }
                     : lead
@@ -5518,6 +5532,10 @@ const LeadsBoard = ({ boardMode = 'general' }) => {
                         name: updatedLead.name,
                         email: updatedLead.email,
                         phone: updatedLead.phone,
+                        created_at: updatedLead.created_at ?? prev.created_at,
+                        supervisors: updatedLead.supervisors ?? prev.supervisors,
+                        supervisor_ids: updatedLead.supervisor_ids ?? prev.supervisor_ids,
+                        history: updatedLead.history ?? prev.history,
                         process_detail: updatedLead.process_detail ?? prev.process_detail,
                     }
                     : prev
@@ -6790,6 +6808,10 @@ const LeadsBoard = ({ boardMode = 'general' }) => {
                                 </select>
                             </div>
 
+                            {canExportLeads && <label className="block text-sm font-bold text-gray-700">Fecha de ingreso · Bogotá
+                                <input aria-label="Fecha de ingreso del nuevo lead" type="datetime-local" value={newLeadForm.created_at || ''} max={formatBogotaDateTimeForInput(new Date().toISOString())} onChange={event => setNewLeadForm({ ...newLeadForm, created_at: event.target.value })} className="mt-1 w-full rounded-lg border border-gray-300 px-4 py-2 font-normal" />
+                                <span className="mt-1 block text-xs font-normal text-slate-500">Opcional. Vacía usa la fecha actual; una fecha antigua conserva la antigüedad y los colores correspondientes.</span>
+                            </label>}
                             <div>
                                 <label className="block text-sm font-bold text-gray-700 mb-1">Mensaje / Interés Inicial</label>
                                 <textarea

@@ -1,6 +1,6 @@
 export const BOGOTA_TIMEZONE = 'America/Bogota';
 
-const buildSafeDate = (value, assumeUtc = true) => {
+export const buildSafeDate = (value, assumeUtc = true) => {
     if (!value) return null;
     // SQLAlchemy serializa los DateTime UTC sin sufijo de zona. JavaScript los
     // interpretaría como hora local, desplazando el historial cinco horas.
@@ -53,4 +53,14 @@ export const formatBogotaDateForInput = (value) => {
     });
 
     return formatter.format(parsedDate);
+};
+
+export const formatBogotaDateTimeForInput = (value) => {
+    const parsedDate = buildSafeDate(value);
+    if (!parsedDate) return '';
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: BOGOTA_TIMEZONE,
+        year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(parsedDate);
+    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}`;
 };

@@ -40,6 +40,7 @@ from schema_ensure import ensure_mysql_schema
 from public_website import ContactMessage, inventory_page, submit_contact, client_ip
 import website_content
 from dashboard_management import management_metrics, management_transition_leads
+from lead_maintenance import parse_lead_entry_date, repair_inactive_supervisors
 
 # Create tables
 models.Base.metadata.create_all(bind=engine)
@@ -3875,7 +3876,10 @@ def sync_lead_supervisors(
     supervisor_ids: Optional[List[int]],
     assigned_by_id: Optional[int] = None
 ) -> List[models.User]:
-    target_supervisors = validate_supervisors(db, lead.company_id, supervisor_ids)
+    repaired_ids, repair_notes = repair_inactive_supervisors(
+        db, lead, normalize_supervisor_ids(supervisor_ids), is_active_user, get_user_role_name,
+    )
+    target_supervisors = validate_supervisors(db, lead.company_id, repaired_ids)
     target_ids = {user.id for user in target_supervisors}
 
     existing_links = list(lead.supervisor_links or [])
@@ -3895,6 +3899,10 @@ def sync_lead_supervisors(
 
     db.flush()
     db.refresh(lead)
+    if repair_notes:
+        db.add(models.LeadHistory(lead_id=lead.id, user_id=None,
+            previous_status=lead.status, new_status=lead.status,
+            comment=('Reparación automática de supervisión: ' + '; '.join(repair_notes))[:500]))
     return target_supervisors
 
 
@@ -8181,20 +8189,21 @@ def download_leads_upload_template(
     wb = Workbook()
     ws = wb.active
     ws.title = "Leads"
-    headers = ["Nombre *", "Teléfono *", "Correo", "Origen", "Mensaje", "Estado", "Correo responsable"]
+    headers = ["Nombre *", "Teléfono *", "Correo", "Origen", "Mensaje", "Estado", "Correo responsable", "Fecha de ingreso"]
     ws.append(headers)
     header_fill = PatternFill("solid", fgColor="1E3A5F")
     for cell in ws[1]:
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = header_fill
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    widths = [30, 20, 32, 18, 52, 25, 62]
+    widths = [30, 20, 32, 18, 52, 25, 62, 23]
     for index, width in enumerate(widths, start=1):
         ws.column_dimensions[ws.cell(1, index).column_letter].width = width
     ws.freeze_panes = "A2"
-    ws.auto_filter.ref = "A1:G1"
+    ws.auto_filter.ref = "A1:H1"
     for row in range(2, 1002):
         ws.cell(row, 2).number_format = "@"
+        ws.cell(row, 8).number_format = "dd/mm/yyyy hh:mm"
     source_validation = DataValidation(type="list", formula1='"WhatsApp,Facebook,Instagram,TikTok,Web,Referido,Otro"', allow_blank=True)
     ws.add_data_validation(source_validation)
     source_validation.add("D2:D1001")
@@ -8208,6 +8217,7 @@ def download_leads_upload_template(
     instructions = wb.create_sheet("Instrucciones")
     instructions.append(["Carga masiva de leads"])
     instructions.append(["Nombre y teléfono son obligatorios. Los demás campos son opcionales."])
+    instructions.append(["Fecha de ingreso: fecha/hora de Bogotá (DD/MM/AAAA HH:MM o AAAA-MM-DD). Vacía conserva la fecha existente; en nuevos leads usa la actual. No se admiten fechas futuras. En un Excel exportado también puedes editar Fecha de creación."])
     instructions.append(["El teléfono se valida dentro de tu empresa. Si el lead ya existe, puedes confirmar la actualización durante la carga. En archivos exportados se utiliza el ID para identificarlo."])
     instructions.append(["Estado y responsable tienen listas desplegables. Elige un usuario activo de tu empresa. En leads existentes, dejar responsable vacío conserva la asignación; Sin asignar la elimina."])
     instructions.append(["Ejemplo: Cliente de ejemplo | 3001234567 | cliente@correo.com | WhatsApp | Busca vehículo familiar | Nuevo | asesor@empresa.com"])
@@ -8418,6 +8428,14 @@ async def upload_leads_xlsx(
             continue
         incoming_email = str(cell_value(row, "correo") or "").strip()[:100]
         incoming_message = str(cell_value(row, "mensaje") or "").strip()[:1000]
+        try:
+            entry_value = next((cell_value(row, key) for key in ('fecha de ingreso', 'fecha de creacion', 'fecha ingreso', 'created at')
+                                if cell_value(row, key) not in (None, '')), None)
+            entry_date = parse_lead_entry_date(entry_value, epoch=workbook.epoch)
+        except HTTPException as exc:
+            errors += 1
+            details.append({"fila": row_number, "error": str(exc.detail)})
+            continue
         assigned_to_id = None
         responsible_value = str(cell_value(row, "responsable") or cell_value(row, "correo responsable") or "").strip()
         responsible_email = responsible_value.lower()
@@ -8481,7 +8499,10 @@ async def upload_leads_xlsx(
                     duplicate.message = incoming_message
                 if responsible_value:
                     duplicate.assigned_to_id = assigned_to_id
-                duplicate.status_updated_at = datetime.datetime.utcnow()
+                if entry_date is not None:
+                    duplicate.created_at = entry_date
+                if previous_status != duplicate.status:
+                    duplicate.status_updated_at = datetime.datetime.utcnow()
                 db.add(models.LeadHistory(
                     lead_id=duplicate.id,
                     user_id=current_user.id,
@@ -8518,7 +8539,7 @@ async def upload_leads_xlsx(
             company_id=current_user.company_id,
             assigned_to_id=assigned_to_id,
             created_by_id=current_user.id,
-            created_at=datetime.datetime.utcnow(),
+            created_at=entry_date or datetime.datetime.utcnow(),
         )
         db.add(lead)
         db.flush()
@@ -8897,6 +8918,9 @@ def acknowledge_lead_recontact(lead_id: int, db: Session = Depends(get_db), curr
 @app.post("/leads", response_model=schemas.Lead)
 def create_lead(lead: schemas.LeadCreate, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     import datetime
+    if lead.created_at is not None and not is_company_admin_user(current_user):
+        raise HTTPException(403, 'Solo los administradores pueden definir la fecha de ingreso')
+    entry_date = parse_lead_entry_date(lead.created_at)
     
     # 1. Determine Company
     company_id = lead.company_id
@@ -8998,7 +9022,7 @@ def create_lead(lead: schemas.LeadCreate, db: Session = Depends(get_db), current
     ensure_company_lead_creation_capacity(db, company_id)
 
     new_lead = models.Lead(
-        created_at=datetime.datetime.now(),
+        created_at=entry_date or datetime.datetime.utcnow(),
         source=lead.source,
         name=lead.name,
         email=lead.email,
@@ -11855,8 +11879,17 @@ def update_lead(
         raise HTTPException(status_code=403, detail="Not authorized")
 
     update_data = lead_update.dict(exclude_unset=True)
+    if 'created_at' in update_data and not is_company_admin_user(current_user):
+        raise HTTPException(403, 'Solo los administradores pueden modificar la fecha de ingreso')
+    if update_data.get('created_at') is not None:
+        entry_date = parse_lead_entry_date(update_data['created_at'])
+        if entry_date != lead.created_at:
+            db.add(models.LeadHistory(lead_id=lead.id, user_id=current_user.id,
+                previous_status=lead.status, new_status=lead.status,
+                comment=f'Fecha de ingreso corregida: {lead.created_at} UTC → {entry_date} UTC.'))
+            lead.created_at = entry_date
     requested_fields = set(update_data.keys())
-    contact_edit_fields = {"name", "email", "phone"}
+    contact_edit_fields = {"name", "email", "phone", "created_at"}
     permission_fields = requested_fields - {"board_scope"}
     is_contact_only_update = bool(permission_fields) and permission_fields.issubset(contact_edit_fields)
 
@@ -11898,8 +11931,9 @@ def update_lead(
                 new_status=requested_status,
                 comment=(lead_update.comment or "").strip() or None,
             ))
-        if lead_update.supervisor_ids is not None:
-            sync_lead_supervisors(db, lead, normalize_supervisor_ids(lead_update.supervisor_ids), current_user.id)
+        sync_lead_supervisors(db, lead, normalize_supervisor_ids(
+            lead_update.supervisor_ids if lead_update.supervisor_ids is not None else lead.supervisor_ids
+        ), current_user.id)
         db.commit()
         db.refresh(lead)
         log_action_to_db(db, current_user.id, "UPDATE", "Lead", lead.id, f"Caso de Soluciones Financieras actualizado: {lead.name}")

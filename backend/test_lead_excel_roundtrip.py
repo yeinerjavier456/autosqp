@@ -8,6 +8,7 @@ from types import SimpleNamespace as NS
 import unicodedata
 import unittest
 from openpyxl import Workbook, load_workbook
+from backend.lead_maintenance import parse_lead_entry_date
 
 
 class Field:
@@ -29,6 +30,7 @@ class Query:
 class UploadError(Exception):
     def __init__(self, status_code, detail):
         self.status_code = status_code
+        self.detail = detail
         super().__init__(detail)
 
 
@@ -51,7 +53,13 @@ class LeadExcelRoundtripTests(unittest.TestCase):
         db = NS(query=lambda model: Query(self.user if model is user_model else self.lead if model is lead_model else NS()),
                 add=self.events.append, commit=lambda: None, rollback=lambda: None)
         self.db = db
+        def parse_date(value, epoch=None):
+            try:
+                return parse_lead_entry_date(value, epoch=epoch)
+            except Exception as error:
+                raise UploadError(400, str(getattr(error, 'detail', error)))
         self.context = dict(
+            parse_lead_entry_date=parse_date,
             BytesIO=BytesIO, datetime=datetime, re=re, unicodedata=unicodedata,
             models=NS(Company=company_model, User=user_model, Lead=lead_model, LeadHistory=lambda **kw: NS(**kw), SystemLog=lambda **kw: NS(**kw)),
             func=NS(lower=lambda value: Field()), or_=lambda *args: None,
@@ -64,12 +72,12 @@ class LeadExcelRoundtripTests(unittest.TestCase):
         )
         exec(compile(ast.fix_missing_locations(ast.Module(body=nodes, type_ignores=[])), '<lead excel>', 'exec'), self.context)
 
-    def upload(self, status='Contactados', responsible='Asesora Nueva <nueva@empresa.com>', preview=False, confirm_delete=False, password=''):
+    def upload(self, status='Contactados', responsible='Asesora Nueva <nueva@empresa.com>', preview=False, confirm_delete=False, password='', entry_date=None, date_header='Fecha de ingreso', lead_id=42):
         workbook = Workbook()
         sheet = workbook.active
         sheet.title = 'Leads'
-        sheet.append(['ID', 'Nombre', 'Teléfono', 'Estado', 'Responsable'])
-        sheet.append([42, 'Cliente', '3001234567', status, responsible])
+        sheet.append(['ID', 'Nombre', 'Teléfono', 'Estado', 'Responsable', date_header])
+        sheet.append([lead_id, 'Cliente', '3001234567', status, responsible, entry_date])
         buffer = BytesIO()
         workbook.save(buffer)
         async def read(): return buffer.getvalue()
@@ -120,6 +128,43 @@ class LeadExcelRoundtripTests(unittest.TestCase):
         self.assertEqual(result['updated'], 1)
         self.assertEqual(self.lead.status, 'contacted')
         self.assertEqual(self.lead.assigned_to_id, 9)
+
+    def test_entry_date_from_template_and_export_is_saved_as_utc(self):
+        for header in ['Fecha de ingreso','Fecha de creación']:
+            result=self.upload(entry_date=datetime.datetime(2020,6,15,9,30),date_header=header)
+            self.assertEqual(result['updated'],1)
+            self.assertEqual(self.lead.created_at,datetime.datetime(2020,6,15,14,30))
+
+    def test_blank_date_keeps_existing_age_and_invalid_date_does_not_mutate(self):
+        original=datetime.datetime(2020,1,1,5)
+        self.lead.created_at=original
+        self.lead.status_updated_at=original
+        self.upload(status='Nuevos')
+        self.assertEqual(self.lead.created_at,original)
+        self.assertEqual(self.lead.status_updated_at,original)
+        result=self.upload(entry_date='2099-01-01')
+        self.assertEqual(result['errors'],1)
+        self.assertEqual(self.lead.created_at,original)
+        self.assertEqual(self.lead.status,'new')
+
+    def test_date_preview_does_not_change_existing_lead(self):
+        self.lead.created_at=datetime.datetime(2020,1,1,5)
+        self.upload(preview=True,entry_date='01/02/2021 12:00')
+        self.assertEqual(self.lead.created_at,datetime.datetime(2020,1,1,5))
+
+    def test_new_imported_lead_uses_the_supplied_historical_date(self):
+        class ImportedLead:
+            id=Field();company_id=Field();deleted_at=Field()
+            def __init__(self,**data):self.__dict__.update(data,id=100)
+        previous_query=self.db.query
+        self.context['models'].Lead=ImportedLead
+        self.db.query=lambda model: Query(None) if model is ImportedLead else previous_query(model)
+        self.db.flush=lambda:None
+        self.context['ensure_company_lead_creation_capacity']=lambda *args:None
+        result=self.upload(lead_id=None,entry_date='15/06/2020 09:30')
+        self.assertEqual(result['created'],1)
+        created=next(event for event in self.events if isinstance(event,ImportedLead))
+        self.assertEqual(created.created_at,datetime.datetime(2020,6,15,14,30))
 
     def test_invalid_status_does_not_reset_to_new(self):
         result = self.upload(status='Estado inexistente')
