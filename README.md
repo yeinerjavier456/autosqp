@@ -31,6 +31,22 @@ sin duplicados ni asignar al responsable como su propio supervisor. Si no existe
 reemplazo elegible, se retira el vínculo inactivo sin bloquear el cambio de estado.
 La reparación queda registrada en el historial como automática.
 
+## Recuperar leads de Soluciones Financieras
+
+En Soluciones Financieras, abrir «Seguimiento → Recuperar al tablero de leads».
+El administrador de la empresa o el responsable de Reactivación puede elegir
+un asesor/vendedor activo de la misma empresa o usar la asignación automática
+configurada. Se respetan los permisos de asignación del rol.
+
+El mismo lead vuelve a «Nuevos», sin duplicarlo ni perder su fecha de ingreso,
+datos, archivos o historial. Se retira el equipo de supervisión financiera de
+la asignación actual, se registra la recuperación en el historial y se notifica
+al asesor comercial. No se permite reabrir una venta cerrada ni repetir la
+recuperación de un lead que ya volvió al tablero comercial.
+
+No requiere migración de base de datos. Actualizar el repositorio, compilar
+`frontend` y reiniciar el servicio `autosqp`.
+
 ## Rama de contado del chatbot de ventas
 
 Web y canales de mensajería comparten la decisión contado/crédito. Se toma de

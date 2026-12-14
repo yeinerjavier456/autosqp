@@ -793,6 +793,10 @@ class LeadUpdate(BaseModel):
 class LeadDeleteRequest(BaseModel):
     reason: str
 
+
+class LeadRecoverCommercialRequest(BaseModel):
+    assigned_to_id: Optional[int] = Field(default=None, gt=0)
+
 class BackupRestoreRequest(BaseModel):
     backup_id: str
     password: str

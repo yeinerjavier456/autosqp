@@ -7878,6 +7878,68 @@ def migrate_existing_lost_leads(
     }
 
 
+@app.post('/leads/{lead_id}/recover-to-commercial')
+def recover_financial_solution_lead(
+    lead_id: int,
+    payload: schemas.LeadRecoverCommercialRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    role_name = get_user_role_name(current_user)
+    if role_name not in {'admin', 'super_admin', 'aliado', 'reactivacion'}:
+        raise HTTPException(403, 'No tienes permiso para recuperar leads de Soluciones Financieras')
+    if not current_user.company_id:
+        raise HTTPException(400, 'Selecciona una empresa para recuperar el lead')
+    lead = db.query(models.Lead).filter(models.Lead.id == lead_id,
+        models.Lead.company_id == current_user.company_id, models.Lead.deleted_at.is_(None)
+    ).populate_existing().with_for_update().first()
+    if not lead:
+        raise HTTPException(404, 'Lead no encontrado en esta empresa')
+    if role_name not in {'admin', 'super_admin'} and lead.assigned_to_id != current_user.id:
+        raise HTTPException(403, 'Solo puedes recuperar los leads que tienes asignados')
+    ensure_can_modify_lead(current_user, lead)
+    previous_owner = lead.assigned_to
+    if get_user_role_name(previous_owner) not in {'aliado', 'reactivacion'} and lead.status not in {'autofinancing', 'financial_reactivation'}:
+        raise HTTPException(409, 'Este lead ya no está en Soluciones Financieras. Actualiza el tablero.')
+    if normalize_lead_status_value(lead.status) == 'sold' or db.query(models.Sale.id).filter(
+        models.Sale.lead_id == lead.id, models.Sale.company_id == lead.company_id, models.Sale.status == 'approved'
+    ).first():
+        raise HTTPException(400, 'No se puede reabrir como nuevo un lead con una venta cerrada')
+    if payload.assigned_to_id:
+        target = db.query(models.User).options(joinedload(models.User.role)).filter(
+            models.User.id == payload.assigned_to_id, models.User.company_id == lead.company_id
+        ).first()
+        if not target or not is_active_user(target) or not is_advisor_role(target.role) or is_reactivation_role(target.role):
+            raise HTTPException(400, 'Selecciona un asesor/vendedor activo de esta empresa')
+        if not can_assign_lead_to_user(current_user, target):
+            raise HTTPException(403, 'Tu rol no puede asignar leads al asesor seleccionado')
+    else:
+        candidates = [user for user in get_auto_assign_candidate_users(db, lead.company_id)
+                      if is_active_user(user) and is_advisor_role(user.role) and not is_reactivation_role(user.role)
+                      and can_assign_lead_to_user(current_user, user)]
+        if not candidates:
+            raise HTTPException(400, 'No hay asesores elegibles con asignación automática. Selecciona un asesor activo o revisa los permisos de asignación.')
+        target = random.choice(candidates)
+    previous_status = lead.status
+    previous_name = getattr(previous_owner, 'full_name', None) or getattr(previous_owner, 'email', None) or 'Sin responsable'
+    lead.assigned_to_id = target.id
+    lead.status = 'new'
+    lead.status_updated_at = datetime.datetime.utcnow()
+    # Do not carry the financial team into the independent commercial board.
+    # Its previous participation remains recorded in the same lead's history.
+    sync_lead_supervisors(db, lead, [], current_user.id)
+    target_name = target.full_name or target.email
+    db.add(models.LeadHistory(lead_id=lead.id, user_id=current_user.id,
+        previous_status=previous_status, new_status='new',
+        comment=f'Recuperado de Soluciones Financieras al tablero de leads. Responsable: {previous_name} → {target_name}.'[:500]))
+    db.add(models.Notification(user_id=target.id, title='Lead recuperado para gestión comercial',
+        message=f'Se te asignó el lead recuperado {lead.name}.', type='info', link=build_lead_board_link(target, lead.id)))
+    db.commit()
+    log_action_to_db(db, current_user.id, 'TRANSFER', 'Lead', lead.id, 'Recuperado de Soluciones Financieras al tablero comercial')
+    return {'id': lead.id, 'status': 'new', 'assigned_to_id': target.id, 'assigned_to_name': target_name,
+            'message': 'Lead recuperado al tablero comercial sin duplicarlo ni borrar su información.'}
+
+
 @app.get("/leads/board", response_model=schemas.LeadBoardResponse)
 def read_leads_board(
     board_scope: str = None,

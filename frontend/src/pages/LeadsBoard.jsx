@@ -1837,7 +1837,7 @@ const KanbanColumn = ({
 };
 
 // History Modal Component
-const HistoryModal = ({ lead, onClose, onUpdate, onUpdateContact, onSaveSupervisors, onDeleteLead, advisors, onAssign, onRefreshLeadBoard, onRequestStatusChange, availableVehicles, currentUserRole, boardMode = 'general', loadingDetail = false, initialTab = 'resumen' }) => {
+const HistoryModal = ({ lead, onClose, onUpdate, onUpdateContact, onSaveSupervisors, onDeleteLead, advisors, onAssign, onRefreshLeadBoard, onRequestStatusChange, onRecoverToCommercial, recoveringLeadId, availableVehicles, currentUserRole, boardMode = 'general', loadingDetail = false, initialTab = 'resumen' }) => {
     const { user } = useAuth();
     const [assignedAdvisor, setAssignedAdvisor] = useState(getLeadAssignedUserId(lead) || '');
     const [selectedSupervisors, setSelectedSupervisors] = useState(getLeadSupervisorIds(lead));
@@ -2411,6 +2411,8 @@ const HistoryModal = ({ lead, onClose, onUpdate, onUpdateContact, onSaveSupervis
     const isSupervisorOnlyViewer = !isCompanyAdmin && leadSupervisorIds.includes(currentUserId) && !isAssignedLeadOwner;
     const canModifyLead = !isSupervisorOnlyViewer;
     const canManageSupervision = isCompanyAdmin;
+    const canRecoverToCommercial = boardMode === 'ally' && typeof onRecoverToCommercial === 'function'
+        && (isCompanyAdmin || (['aliado', 'reactivacion'].includes(normalizedCurrentUserRole) && isAssignedLeadOwner));
     const availableAssignableUsers = Array.isArray(advisors)
         ? advisors.filter((adv) => {
             if (!isUserActive(adv)) return false;
@@ -3264,6 +3266,9 @@ const HistoryModal = ({ lead, onClose, onUpdate, onUpdateContact, onSaveSupervis
                             </p>
                         </div>
                         <div className="mt-3 flex flex-wrap gap-2">
+                            {canRecoverToCommercial && <button type="button" disabled={recoveringLeadId === lead.id || loadingDetail} onClick={() => onRecoverToCommercial(lead)} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50">
+                                {recoveringLeadId === lead.id ? 'Recuperando lead…' : 'Recuperar al tablero de leads'}
+                            </button>}
                             {lead.source && (
                                 <span className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-indigo-700">
                                     {lead.source}
@@ -4693,6 +4698,8 @@ const LeadsBoard = ({ boardMode = 'general' }) => {
     // Modal State - History View
     const [selectedLeadForHistory, setSelectedLeadForHistory] = useState(null);
     const [showHistoryModal, setShowHistoryModal] = useState(false);
+    const [recoveringLeadId, setRecoveringLeadId] = useState(null);
+    const recoveryInFlight = useRef(false);
     const [initialHistoryTab, setInitialHistoryTab] = useState('resumen');
     const [loadingLeadDetail, setLoadingLeadDetail] = useState(false);
     const [highlightedLeadId, setHighlightedLeadId] = useState(null);
@@ -5667,6 +5674,51 @@ const LeadsBoard = ({ boardMode = 'general' }) => {
         } catch (error) {
             console.error("Error assigning lead", error);
             Swal.fire('Error', 'No se pudo asignar el lead', 'error');
+        }
+    };
+
+    const handleRecoverToCommercial = async (lead) => {
+        if (recoveryInFlight.current) return;
+        recoveryInFlight.current = true;
+        setRecoveringLeadId(lead.id);
+        try {
+            const eligible = advisors.filter(person => isUserActive(person)
+                && Number(person.company_id) === Number(lead.company_id)
+                && ['asesor', 'vendedor'].includes(normalizeRoleKey(person.role)));
+            const options = Object.fromEntries([['auto', 'Asignación automática configurada'],
+                ...eligible.map(person => [String(person.id), person.full_name || person.email || `Usuario ${person.id}`])]);
+            const result = await Swal.fire({
+                title: 'Recuperar lead al tablero comercial',
+                text: 'Pasará a Nuevos con el mismo ID, datos e historial. El equipo de Soluciones Financieras se retirará de la asignación actual.',
+                input: 'select', inputOptions: options, inputValue: 'auto',
+                inputLabel: 'Asesor responsable en el tablero de leads',
+                showCancelButton: true, confirmButtonText: 'Recuperar lead', cancelButtonText: 'Cancelar',
+                showLoaderOnConfirm: true, allowOutsideClick: () => !Swal.isLoading(), allowEscapeKey: () => !Swal.isLoading(),
+                preConfirm: async (value) => {
+                    try {
+                        const response = await axios.post(`${API_BASE_URL}/leads/${lead.id}/recover-to-commercial`,
+                            { assigned_to_id: value === 'auto' ? null : Number(value) },
+                            { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+                        return response.data;
+                    } catch (error) {
+                        const detail = error.response?.data?.detail;
+                        Swal.showValidationMessage(typeof detail === 'string' ? detail : 'No fue posible recuperar el lead. Intenta nuevamente.');
+                        return false;
+                    }
+                },
+            });
+            if (!result.isConfirmed || !result.value) return;
+            setShowHistoryModal(false);
+            setSelectedLeadForHistory(null);
+            setLeads(items => items.filter(item => item.id !== lead.id));
+            setBoardTotalsByStatus(totals => ({ ...totals,
+                [normalizeLeadStatus(lead.status)]: Math.max(0, Number(totals[normalizeLeadStatus(lead.status)] || 0) - 1),
+            }));
+            await fetchBoardLeads(searchTerm);
+            await Swal.fire('Lead recuperado', `Quedó en Nuevos, asignado a ${result.value.assigned_to_name || 'un asesor comercial'}. Se conservó toda su información e historial.`, 'success');
+        } finally {
+            recoveryInFlight.current = false;
+            setRecoveringLeadId(null);
         }
     };
 
@@ -6713,6 +6765,8 @@ const LeadsBoard = ({ boardMode = 'general' }) => {
                     onUpdateContact={handleUpdateLeadContact}
                     onSaveSupervisors={handleSaveSupervisors}
                     onDeleteLead={handleDeleteLead}
+                    onRecoverToCommercial={handleRecoverToCommercial}
+                    recoveringLeadId={recoveringLeadId}
                     advisors={advisors}
                     onAssign={handleAssignLead}
                     onRefreshLeadBoard={() => fetchBoardLeads(searchTerm)}
