@@ -33,13 +33,13 @@ export const FeaturedVehicles: React.FC<FeaturedVehiclesProps> = ({
           const isTooltipOpen = activeWarrantyTooltip === car.id;
           return <div key={car.id} className="relative rounded-2xl bg-[#11151a] border border-[#232c37] hover:border-[#00C896]/50 transition-all duration-300 flex flex-col justify-between overflow-hidden group shadow-lg">
                 {/* AutosQP badge top-left corner */}
-                <div className="absolute top-3.5 left-3.5 z-20 flex items-center gap-1 bg-[#0b0e12]/80 backdrop-blur-md px-2.5 py-1 rounded-md border border-[#232a33]">
+                <div className="pointer-events-none absolute top-3.5 left-3.5 z-20 flex items-center gap-1 bg-[#0b0e12]/80 backdrop-blur-md px-2.5 py-1 rounded-md border border-[#232a33]">
                   <span className="text-[11px] font-bold text-white tracking-wider">{webText("FeaturedVehicles.48df5b18cbf7", "Autos")}</span>
                   <span className="text-[11px] font-bold text-[#00C896]">{webText("FeaturedVehicles.0e97614e3af8", "QP")}</span>
                 </div>
 
                 {/* 'Nuevo ingreso' badge if applicable */}
-                {car.isNewArrival && <div className="absolute top-3.5 right-3.5 z-20 bg-[#00C896] text-slate-950 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded shadow">{webText("FeaturedVehicles.e56b811685ae", "Nuevo ingreso")}</div>}
+                {car.isNewArrival && <div className="pointer-events-none absolute top-3.5 right-3.5 z-20 bg-[#00C896] text-slate-950 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded shadow">{webText("FeaturedVehicles.e56b811685ae", "Nuevo ingreso")}</div>}
 
                 {/* Car Image Container with studio gradient and reflection */}
                 <div className="relative w-full aspect-[4/3] bg-gradient-to-b from-[#18202a] via-[#10141a] to-[#0c0f13] overflow-hidden flex items-center justify-center p-2">
@@ -76,7 +76,7 @@ export const FeaturedVehicles: React.FC<FeaturedVehiclesProps> = ({
                     </div>
 
                     {/* Optional Warranty Stamp (models < 10 years old) */}
-                    {car.hasOptionalWarranty && <div className="mt-3 relative">
+                    {car.hasOptionalWarranty && <div className="mt-3 relative z-20">
                         <button type="button" onClick={() => setActiveWarrantyTooltip(isTooltipOpen ? null : car.id)} className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#00C896] hover:text-[#00B486] transition-colors cursor-pointer text-left">
                           <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                           <span>{webText("FeaturedVehicles.4009625c945a", "Garant\xEDa opcional disponible")}</span>
@@ -96,7 +96,7 @@ export const FeaturedVehicles: React.FC<FeaturedVehiclesProps> = ({
 
                   {/* Ver Detalles Button */}
                   <div className="pt-2">
-                    <button onClick={() => onSelectVehicle(car)} className="w-full py-2.5 px-4 rounded-md text-xs sm:text-sm font-semibold text-slate-200 bg-[#171f28] hover:bg-[#202a36] hover:text-white transition-colors cursor-pointer flex items-center justify-center gap-1.5">
+                    <button aria-label={`Ver detalles de ${car.make} ${car.model}`} onClick={() => onSelectVehicle(car)} className="after:absolute after:inset-0 after:z-10 after:cursor-pointer focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-[#00C896] w-full py-2.5 px-4 rounded-md text-xs sm:text-sm font-semibold text-slate-200 bg-[#171f28] hover:bg-[#202a36] hover:text-white transition-colors cursor-pointer flex items-center justify-center gap-1.5">
                       <span>{webText("FeaturedVehicles.6744cd6b43e4", "Ver detalles")}</span>
                       <ChevronRight className="w-4 h-4 text-slate-400" />
                     </button>

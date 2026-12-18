@@ -1,9 +1,9 @@
 import { webText } from "../content";
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Vehicle } from '../types';
 import { COMPANY_INFO } from '../data/company';
 import { openChat } from '../chat';
-import { X, ShieldCheck, Check, MessageSquare, Calculator, Calendar, Gauge, Fuel, Cog, Palette, MapPin } from 'lucide-react';
+import { X, ShieldCheck, Check, MessageSquare, Calculator, Calendar, Gauge, Fuel, Cog, Palette, MapPin, ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react';
 interface VehicleDetailModalProps {
   vehicle: Vehicle | null;
   onClose: () => void;
@@ -15,6 +15,34 @@ export const VehicleDetailModal: React.FC<VehicleDetailModalProps> = ({
   onSimulateCredit
 }) => {
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const galleryRef = useRef<HTMLDialogElement>(null);
+  const imageCount = vehicle?.images.length || 0;
+  useEffect(() => {
+    setSelectedImageIndex(0);
+    setGalleryOpen(false);
+  }, [vehicle?.id]);
+  useEffect(() => {
+    if (!galleryOpen) {
+      galleryRef.current?.close();
+      return;
+    }
+    galleryRef.current?.showModal();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKey = (event: KeyboardEvent) => {
+      if (imageCount > 1 && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+        event.preventDefault();
+        setSelectedImageIndex(index => (index + (event.key === 'ArrowRight' ? 1 : -1) + imageCount) % imageCount);
+      }
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', handleKey);
+      galleryRef.current?.close();
+    };
+  }, [galleryOpen, imageCount]);
   if (!vehicle) return null;
   const handleWhatsAppInquiry = () => {
     const text = `Hola Autos QP, estoy interesado en el ${vehicle.make} ${vehicle.model} ${vehicle.version} (${vehicle.year}) publicado por $ ${vehicle.price?.toLocaleString('es-CO')} COP. ¿Sigue disponible?`;
@@ -25,7 +53,7 @@ export const VehicleDetailModal: React.FC<VehicleDetailModalProps> = ({
     onSimulateCredit(vehicle.price);
     onClose();
   };
-  return <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
+  return <div className="fixed inset-0 z-50 flex items-start md:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
       <div className="relative w-full max-w-4xl bg-[#11161d] border border-[#232c37] rounded-3xl shadow-2xl overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-200">
         {/* Close Button */}
         <button onClick={onClose} className="absolute top-4 right-4 z-30 p-2 rounded-full bg-[#0a0d10]/80 text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer" aria-label={webText("VehicleDetailModal.0c4bfc3411d1", "Cerrar modal")}>
@@ -37,18 +65,19 @@ export const VehicleDetailModal: React.FC<VehicleDetailModalProps> = ({
           <div className="md:col-span-6 bg-[#0a0d10] p-4 sm:p-6 flex flex-col justify-between">
             <div className="space-y-3">
               {/* Main Image */}
-              <div className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-slate-900 border border-slate-800">
-                <img src={vehicle.images[selectedImageIndex] || vehicle.images[0]} alt={`${vehicle.make} ${vehicle.model}`} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+              <button type="button" disabled={!imageCount} onClick={() => setGalleryOpen(true)} aria-label="Ampliar foto del vehículo" className="relative block w-full aspect-[4/3] rounded-2xl overflow-hidden bg-slate-900 border border-slate-800 cursor-zoom-in focus-visible:outline-2 focus-visible:outline-[#00C896]">
+                <img src={vehicle.images[selectedImageIndex] || vehicle.images[0]} alt={`${vehicle.make} ${vehicle.model}`} className="w-full h-full object-contain" referrerPolicy="no-referrer" />
+                <span className="absolute bottom-3 right-3 flex items-center gap-2 rounded-lg bg-black/75 px-3 py-2 text-xs text-white"><Maximize2 className="w-4 h-4" />Ampliar foto</span>
                 <div className="absolute top-3 left-3 flex items-center gap-1 bg-[#0b0e12]/85 px-2.5 py-1 rounded-md border border-slate-700">
                   <span className="text-[10px] font-bold text-white">{webText("VehicleDetailModal.48df5b18cbf7", "Autos")}</span>
                   <span className="text-[10px] font-bold text-[#00C896]">{webText("VehicleDetailModal.0e97614e3af8", "QP")}</span>
                 </div>
                 {vehicle.isNewArrival && <div className="absolute top-3 right-3 bg-[#00C896] text-slate-950 text-[10px] font-black uppercase px-2 py-0.5 rounded">{webText("VehicleDetailModal.e56b811685ae", "Nuevo ingreso")}</div>}
-              </div>
+              </button>
 
               {/* Thumbnails if multiple images exist */}
               {vehicle.images.length > 1 && <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                  {vehicle.images.map((img, idx) => <button key={idx} onClick={() => setSelectedImageIndex(idx)} className={`relative w-16 h-12 rounded-lg overflow-hidden border-2 cursor-pointer shrink-0 transition-all ${selectedImageIndex === idx ? 'border-[#00C896]' : 'border-transparent opacity-60 hover:opacity-100'}`}>
+                  {vehicle.images.map((img, idx) => <button key={idx} aria-label={`Ampliar foto ${idx + 1}`} onClick={() => { setSelectedImageIndex(idx); setGalleryOpen(true); }} className={`relative w-16 h-12 rounded-lg overflow-hidden border-2 cursor-pointer shrink-0 transition-all ${selectedImageIndex === idx ? 'border-[#00C896]' : 'border-transparent opacity-60 hover:opacity-100'}`}>
                       <img src={img} alt={webText("VehicleDetailModal.8a213f026e95", "Miniatura")} className="w-full h-full object-cover" />
                     </button>)}
                 </div>}
@@ -152,5 +181,21 @@ export const VehicleDetailModal: React.FC<VehicleDetailModalProps> = ({
           </div>
         </div>
       </div>
+      <dialog ref={galleryRef} aria-label={`Fotos de ${vehicle.make} ${vehicle.model}`} onCancel={() => setGalleryOpen(false)} className="fixed inset-0 m-0 h-[100dvh] max-h-none w-screen max-w-none border-0 bg-black/95 p-0 text-white backdrop:bg-black/80">
+        <div className="flex h-full flex-col">
+          <div className="flex shrink-0 items-center justify-between gap-3 p-4">
+            <p className="text-sm">{vehicle.make} {vehicle.model} — Foto {selectedImageIndex + 1} de {imageCount}</p>
+            <button type="button" autoFocus onClick={() => setGalleryOpen(false)} aria-label="Cerrar fotos ampliadas" className="rounded-full bg-slate-800 p-3 hover:bg-slate-700"><X className="h-6 w-6" /></button>
+          </div>
+          <div className="relative flex min-h-0 flex-1 items-center justify-center px-2 sm:px-16" onClick={event => { if (event.target === event.currentTarget) setGalleryOpen(false); }}>
+            <img src={vehicle.images[selectedImageIndex] || vehicle.images[0]} alt={`${vehicle.make} ${vehicle.model}, foto ${selectedImageIndex + 1}`} className="h-full w-full object-contain" referrerPolicy="no-referrer" />
+            {imageCount > 1 && <>
+              <button type="button" aria-label="Foto anterior" onClick={() => setSelectedImageIndex(index => (index - 1 + imageCount) % imageCount)} className="absolute left-2 rounded-full bg-slate-800/90 p-3 hover:bg-slate-700"><ChevronLeft className="h-6 w-6" /></button>
+              <button type="button" aria-label="Foto siguiente" onClick={() => setSelectedImageIndex(index => (index + 1) % imageCount)} className="absolute right-2 rounded-full bg-slate-800/90 p-3 hover:bg-slate-700"><ChevronRight className="h-6 w-6" /></button>
+            </>}
+          </div>
+          <p className="shrink-0 p-3 text-center text-xs text-slate-400">Usa las flechas para cambiar de foto. Esc para cerrar.</p>
+        </div>
+      </dialog>
     </div>;
 };

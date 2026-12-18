@@ -209,13 +209,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           const isTooltipOpen = activeTooltip === car.id;
           return <div key={car.id} className="relative rounded-2xl bg-[#11151a] border border-[#232c37] hover:border-[#00C896]/60 transition-all duration-300 flex flex-col justify-between overflow-hidden group shadow-lg">
                   {/* AutosQP watermark in corner */}
-                  <div className="absolute top-3 left-3 z-20 flex items-center gap-1 bg-[#0b0e12]/85 backdrop-blur-md px-2.5 py-1 rounded-md border border-[#232a33]">
+                  <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-1 bg-[#0b0e12]/85 backdrop-blur-md px-2.5 py-1 rounded-md border border-[#232a33]">
                     <span className="text-[11px] font-bold text-white tracking-wider">{webText("InventoryView.48df5b18cbf7", "Autos")}</span>
                     <span className="text-[11px] font-bold text-[#00C896]">{webText("InventoryView.0e97614e3af8", "QP")}</span>
                   </div>
 
                   {/* Badge: 'Nuevo ingreso' if applies */}
-                  {car.isNewArrival && <div className="absolute top-3 right-3 z-20 bg-[#00C896] text-slate-950 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded shadow">{webText("InventoryView.e56b811685ae", "Nuevo ingreso")}</div>}
+                  {car.isNewArrival && <div className="pointer-events-none absolute top-3 right-3 z-20 bg-[#00C896] text-slate-950 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded shadow">{webText("InventoryView.e56b811685ae", "Nuevo ingreso")}</div>}
 
                   {/* Main Car Photo */}
                   <div className="relative w-full aspect-[4/3] bg-gradient-to-b from-[#18202a] via-[#10141a] to-[#0c0f13] overflow-hidden flex items-center justify-center">
@@ -254,7 +254,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       </div>
 
                       {/* Optional Warranty Stamp (only for models < 10 years) */}
-                      {car.hasOptionalWarranty && <div className="mt-3 relative">
+                      {car.hasOptionalWarranty && <div className="mt-3 relative z-20">
                           <button type="button" onClick={() => setActiveTooltip(isTooltipOpen ? null : car.id)} className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#00C896] hover:text-[#00B486] transition-colors cursor-pointer text-left">
                             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                             <span>{webText("InventoryView.4009625c945a", "Garant\xEDa opcional disponible")}</span>
@@ -272,7 +272,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
                     {/* Botón: Ver detalles */}
                     <div className="pt-2">
-                      <button onClick={() => onSelectVehicle(car)} className="w-full py-2.5 px-4 rounded-md text-xs sm:text-sm font-semibold text-slate-200 bg-[#171f28] hover:bg-[#202a36] hover:text-white transition-colors cursor-pointer flex items-center justify-center gap-1.5">
+                      <button aria-label={`Ver detalles de ${car.make} ${car.model}`} onClick={() => onSelectVehicle(car)} className="after:absolute after:inset-0 after:z-10 after:cursor-pointer focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-[#00C896] w-full py-2.5 px-4 rounded-md text-xs sm:text-sm font-semibold text-slate-200 bg-[#171f28] hover:bg-[#202a36] hover:text-white transition-colors cursor-pointer flex items-center justify-center gap-1.5">
                         <span>{webText("InventoryView.6744cd6b43e4", "Ver detalles")}</span>
                         <ChevronRight className="w-4 h-4 text-slate-400" />
                       </button>
