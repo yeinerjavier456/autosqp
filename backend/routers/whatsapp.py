@@ -16,6 +16,8 @@ from bot_integration import (
     store_conversation_message,
     normalize_phone,
     phone_variants_for_lookup,
+    take_over_whatsapp_conversation,
+    get_whatsapp_human_handoff,
 )
 from dependencies import get_current_user
 
@@ -418,6 +420,10 @@ async def receive_whatsapp_message(request: Request, db: Session = Depends(get_d
                     if result.get("duplicate") or not result.get("assistant_reply"):
                         continue
 
+                    # Do not deliver an AI answer generated before another worker's takeover.
+                    if get_whatsapp_human_handoff(db, company_id, from_number):
+                        continue
+
                     outbound_status = "failed"
                     outbound_id = None
                     try:
@@ -530,6 +536,7 @@ def send_message(
     if not token:
         raise HTTPException(status_code=400, detail="WhatsApp Token not configured")
 
+    take_over_whatsapp_conversation(db, conversation, current_user, lead_phone)
     # 3. Call WhatsApp API
     url = f"https://graph.facebook.com/v17.0/{phone_number_id}/messages"
     headers = {
@@ -625,6 +632,7 @@ def send_lead_message(
 
     normalized_number = normalize_phone(lead.phone)
     outbound_number = (normalized_number or lead.phone).replace("+", "")
+    take_over_whatsapp_conversation(db, conversation, current_user, lead.phone)
     whatsapp_message_id = send_whatsapp_payload(
         token,
         phone_number_id,
@@ -683,6 +691,7 @@ async def send_lead_document(
     if chat_session and chat_session.lead_id != lead.id:
         chat_session.lead_id = lead.id
 
+    take_over_whatsapp_conversation(db, conversation, current_user, lead.phone)
     os.makedirs("static/whatsapp-documents", exist_ok=True)
     safe_name = os.path.basename(file.filename)
     extension = safe_name.rsplit(".", 1)[-1] if "." in safe_name else "bin"
@@ -756,6 +765,7 @@ def start_lead_whatsapp_call(
     if conversation.lead_id != lead.id:
         conversation.lead_id = lead.id
 
+    take_over_whatsapp_conversation(db, conversation, current_user, lead.phone)
     provider_status = None
     action_url = None
     response_message = "Abre WhatsApp y usa el botón de llamada del chat."
@@ -857,6 +867,7 @@ def send_vehicle_to_whatsapp(
     )
 
     message_body = build_vehicle_share_message(vehicle, request, payload.custom_message)
+    take_over_whatsapp_conversation(db, conversation, current_user, normalized_number)
     text_message_id = send_whatsapp_payload(
         token,
         phone_number_id,

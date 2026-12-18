@@ -100,6 +100,7 @@ class PaymentFlowTests(unittest.TestCase):
         conversation=NS(id=1)
         ns.update(os=os,datetime=datetime,requests=requests,FACEBOOK_BOT_REPLY_WINDOW=datetime.timedelta(days=1),
             find_or_create_channel_session=lambda **kw:(session,conversation,True,None),
+            whatsapp_handoff_result=lambda *args:None,
             store_conversation_message=lambda **kw:(NS(id=2),True),
             get_company_ai_settings=lambda *args:('test-key','model'),
             build_full_conversation_text=lambda *args:'user: De contado',resolve_whatsapp_channel=lambda *args:'sales',

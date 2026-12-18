@@ -31,6 +31,22 @@ sin duplicados ni asignar al responsable como su propio supervisor. Si no existe
 reemplazo elegible, se retira el vínculo inactivo sin bloquear el cambio de estado.
 La reparación queda registrada en el historial como automática.
 
+## Entrega de WhatsApp al asesor
+
+Al intentar contactar desde el CRM (mensaje, llamada, documento o envío de un
+vehículo), el contacto queda en atención humana. El bot no retoma la conversación
+cuando el cliente responde, incluso después de reiniciar el servicio, cambiar
+de sesión o usar otra presentación del mismo teléfono. El estado es independiente
+por empresa y no cambia los bots de Facebook, Instagram ni la web.
+
+Los mensajes entrantes siguen guardándose y se marca el lead con respuesta sin
+leer. La primera intervención queda registrada en el historial. Un error al
+enviar por WhatsApp no devuelve el contacto al bot automáticamente.
+
+El backend crea la tabla `whatsapp_human_handoffs` al iniciar con su mecanismo
+habitual de creación de tablas. Desplegar y reiniciar `autosqp`; no hay que
+recrear tablas existentes ni borrar conversaciones.
+
 ## Recuperar leads de Soluciones Financieras
 
 En Soluciones Financieras, abrir «Seguimiento → Recuperar al tablero de leads».

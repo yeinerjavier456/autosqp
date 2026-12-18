@@ -1032,6 +1032,18 @@ class ChannelChatSession(Base):
     lead = relationship("Lead")
     conversation = relationship("Conversation")
 
+class WhatsappHumanHandoff(Base):
+    __tablename__ = "whatsapp_human_handoffs"
+    __table_args__ = (UniqueConstraint("company_id", "phone", name="uq_whatsapp_human_company_phone"),)
+
+    id = Column(Integer, primary_key=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False)
+    phone = Column(String(120), nullable=False)
+    lead_id = Column(Integer, ForeignKey("leads.id"), nullable=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+
+
 class SystemLog(Base):
     __tablename__ = "system_logs"
 

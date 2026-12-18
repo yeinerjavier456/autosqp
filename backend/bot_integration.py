@@ -8,6 +8,8 @@ from typing import Any, Dict, Optional
 
 import requests
 from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 import lead_assignment
 import models
@@ -220,6 +222,62 @@ def normalize_phone(phone: Optional[str]) -> Optional[str]:
     if len(digits) > 10:
         return f"+57{digits[-10:]}"
     return None
+
+
+def get_whatsapp_human_handoff(db: Session, company_id: int, phone: str):
+    """A fresh, short-lived read also sees takeovers committed by other workers."""
+    key = normalize_phone(phone) or (phone or '').strip()
+    table = models.WhatsappHumanHandoff.__table__
+    with db.get_bind().connect() as connection:
+        return connection.execute(select(table.c.id, table.c.lead_id).where(
+            table.c.company_id == company_id, table.c.phone == key
+        )).mappings().first()
+
+
+def take_over_whatsapp_conversation(db: Session, conversation: models.Conversation, user: models.User, phone: str):
+    """Commit before contacting Meta: even a failed contact attempt belongs to the advisor."""
+    key = normalize_phone(phone) or (phone or '').strip()
+    if not key or not conversation.company_id:
+        raise ValueError('Falta la empresa o el destinatario de WhatsApp')
+    existing = db.query(models.WhatsappHumanHandoff).filter_by(company_id=conversation.company_id, phone=key).first()
+    if not existing:
+        try:
+            with db.begin_nested():
+                db.add(models.WhatsappHumanHandoff(company_id=conversation.company_id, phone=key,
+                    lead_id=conversation.lead_id, user_id=user.id))
+                db.flush()
+                if conversation.lead_id:
+                    lead = db.query(models.Lead).filter_by(id=conversation.lead_id, company_id=conversation.company_id).first()
+                    if lead:
+                        db.add(models.LeadHistory(lead_id=lead.id, user_id=user.id, previous_status=lead.status,
+                            new_status=lead.status, comment='Atención humana por WhatsApp iniciada desde el CRM. El bot queda detenido para este contacto.'))
+        except IntegrityError:
+            # Another worker already recorded the same company/contact takeover.
+            if not db.query(models.WhatsappHumanHandoff.id).filter_by(company_id=conversation.company_id, phone=key).first():
+                raise
+    elif not existing.lead_id and conversation.lead_id:
+        existing.lead_id = conversation.lead_id
+    db.commit()
+
+
+def whatsapp_handoff_result(db, company_id, source, phone, chat_session, conversation, inbound_message_id, is_new_message):
+    if source != 'whatsapp':
+        return None
+    handoff = get_whatsapp_human_handoff(db, company_id, phone)
+    if not handoff:
+        return None
+    lead_id = chat_session.lead_id or conversation.lead_id or handoff['lead_id']
+    if lead_id:
+        lead = db.query(models.Lead).filter_by(id=lead_id, company_id=company_id, deleted_at=None).first()
+        if lead:
+            conversation.lead_id = lead.id
+            chat_session.lead_id = lead.id
+            if is_new_message:
+                lead.has_unread_reply = 1
+    db.commit()
+    return {'duplicate': not is_new_message, 'conversation': conversation, 'chat_session': chat_session,
+            'lead_id': lead_id, 'assistant_reply': None, 'bot_name': 'Autos QP', 'channel': WHATSAPP_CHANNEL_SALES,
+            'inbound_message_id': inbound_message_id, 'should_auto_reply': False, 'human_controlled': True}
 
 
 def phone_variants_for_lookup(phone: Optional[str]) -> list[str]:
@@ -875,6 +933,10 @@ def _process_channel_bot_message_locked(
         created_at=created_at,
     )
 
+    handoff = whatsapp_handoff_result(db, company_id, source, external_user_id, chat_session, conversation, inbound_message.id, is_new_message)
+    if handoff:
+        return handoff
+
     if not is_new_message:
         api_key, model_name = get_company_ai_settings(db, company_id)
         conversation_text = build_full_conversation_text(db, conversation.id) or user_message
@@ -939,6 +1001,10 @@ def _process_channel_bot_message_locked(
             + ("Cuéntame qué vehículo quieres vender y te ayudo con el proceso." if channel == WHATSAPP_CHANNEL_PURCHASES else "Cuéntame qué carro estás buscando y te ayudo con el proceso.")
         )
 
+    # Stop before extraction/lead changes too if a human intervened during AI generation.
+    handoff = whatsapp_handoff_result(db, company_id, source, external_user_id, chat_session, conversation, inbound_message.id, is_new_message)
+    if handoff:
+        return handoff
     lead_id = chat_session.lead_id
     if api_key and assistant_reply and not chat_session.lead_id:
         full_text = build_full_conversation_text(db, conversation.id)
@@ -958,6 +1024,10 @@ def _process_channel_bot_message_locked(
         except Exception:
             lead_id = chat_session.lead_id
 
+    # The advisor may have taken over while the AI was generating its reply.
+    handoff = whatsapp_handoff_result(db, company_id, source, external_user_id, chat_session, conversation, inbound_message.id, is_new_message)
+    if handoff:
+        return handoff
     return {
         "duplicate": False,
         "conversation": conversation,
