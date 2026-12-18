@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Vehicle } from '../types';
 import { COMPANY_INFO } from '../data/company';
 import { openChat } from '../chat';
+import { VehiclePhotoViewer } from './VehiclePhotoViewer';
 import { X, ShieldCheck, Check, MessageSquare, Calculator, Calendar, Gauge, Fuel, Cog, Palette, MapPin, ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react';
 interface VehicleDetailModalProps {
   vehicle: Vehicle | null;
@@ -187,14 +188,16 @@ export const VehicleDetailModal: React.FC<VehicleDetailModalProps> = ({
             <p className="text-sm">{vehicle.make} {vehicle.model} — Foto {selectedImageIndex + 1} de {imageCount}</p>
             <button type="button" autoFocus onClick={() => setGalleryOpen(false)} aria-label="Cerrar fotos ampliadas" className="rounded-full bg-slate-800 p-3 hover:bg-slate-700"><X className="h-6 w-6" /></button>
           </div>
-          <div className="relative flex min-h-0 flex-1 items-center justify-center px-2 sm:px-16" onClick={event => { if (event.target === event.currentTarget) setGalleryOpen(false); }}>
-            <img src={vehicle.images[selectedImageIndex] || vehicle.images[0]} alt={`${vehicle.make} ${vehicle.model}, foto ${selectedImageIndex + 1}`} className="h-full w-full object-contain" referrerPolicy="no-referrer" />
+          <div className="relative flex min-h-0 flex-1 items-center justify-center px-2 sm:px-16">
+            {galleryOpen && <VehiclePhotoViewer src={vehicle.images[selectedImageIndex] || vehicle.images[0]} alt={`${vehicle.make} ${vehicle.model}, foto ${selectedImageIndex + 1}`}
+              onPrevious={() => setSelectedImageIndex(index => (index - 1 + imageCount) % imageCount)}
+              onNext={() => setSelectedImageIndex(index => (index + 1) % imageCount)} />}
             {imageCount > 1 && <>
               <button type="button" aria-label="Foto anterior" onClick={() => setSelectedImageIndex(index => (index - 1 + imageCount) % imageCount)} className="absolute left-2 rounded-full bg-slate-800/90 p-3 hover:bg-slate-700"><ChevronLeft className="h-6 w-6" /></button>
               <button type="button" aria-label="Foto siguiente" onClick={() => setSelectedImageIndex(index => (index + 1) % imageCount)} className="absolute right-2 rounded-full bg-slate-800/90 p-3 hover:bg-slate-700"><ChevronRight className="h-6 w-6" /></button>
             </>}
           </div>
-          <p className="shrink-0 p-3 text-center text-xs text-slate-400">Usa las flechas para cambiar de foto. Esc para cerrar.</p>
+          <p className="shrink-0 p-3 text-center text-xs text-slate-400">Desliza para cambiar de foto sin zoom. Pellizca, toca dos veces o usa la rueda para ampliar. Arrastra con zoom. Esc para cerrar.</p>
         </div>
       </dialog>
     </div>;

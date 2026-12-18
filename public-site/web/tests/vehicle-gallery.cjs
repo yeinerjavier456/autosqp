@@ -17,7 +17,8 @@ async function main() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, hasTouch: true });
+    const touch = await page.context().newCDPSession(page);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const image = color => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900"><rect width="1200" height="900" fill="${color}"/></svg>`);
@@ -51,8 +52,24 @@ async function main() {
       await page.keyboard.press('Enter');
       await page.getByRole('button', { name: 'Ampliar foto del vehículo' }).click();
       await gallery.waitFor();
+      const stage = page.getByTestId('vehicle-photo-stage');
+      const zoom = page.getByLabel('Nivel de zoom');
+      await page.getByRole('button', { name: 'Aumentar zoom', exact: true }).click();
+      assert.equal(await zoom.textContent(), '150%');
+      await stage.hover();
+      await page.mouse.wheel(0, -300);
+      await page.waitForFunction(() => Number(document.querySelector('output[aria-label="Nivel de zoom"]').textContent.replace('%', '')) > 150);
+      const desktopBox = await stage.boundingBox();
+      const transformBefore = await stage.locator('img').evaluate(node => node.style.transform);
+      await page.mouse.move(desktopBox.x + desktopBox.width / 2, desktopBox.y + desktopBox.height / 2);
+      await page.mouse.down(); await page.mouse.move(desktopBox.x + desktopBox.width / 2 + 60, desktopBox.y + desktopBox.height / 2, { steps: 5 }); await page.mouse.up();
+      assert.notEqual(await stage.locator('img').evaluate(node => node.style.transform), transformBefore, 'mouse pans zoomed photo');
+      await page.getByRole('button', { name: 'Restablecer zoom', exact: true }).click();
+      await stage.dblclick();
+      assert.equal(await zoom.textContent(), '300%');
       await page.getByRole('button', { name: 'Foto siguiente', exact: true }).click();
       await gallery.getByText(/Foto 2 de 2/).waitFor();
+      assert.equal(await zoom.textContent(), '100%', 'new photo resets zoom');
       await page.keyboard.press('ArrowRight');
       await gallery.getByText(/Foto 1 de 2/).waitFor();
       await page.keyboard.press('Escape');
@@ -65,12 +82,35 @@ async function main() {
       assert.equal(await img.evaluate(node => getComputedStyle(node).objectFit), 'contain');
       const bounds = await img.boundingBox();
       assert(bounds.width <= 390 && bounds.height <= 844 && bounds.height > 400, 'mobile photo fits fullscreen');
+      const mobileBox = await stage.boundingBox();
+      const cx = mobileBox.x + mobileBox.width / 2, cy = mobileBox.y + mobileBox.height / 2;
+      const dispatch = (type, points) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+      await dispatch('touchStart', [[cx + 80, cy]]);
+      await dispatch('touchMove', [[cx - 80, cy]]);
+      await dispatch('touchEnd', []);
+      await gallery.getByText(/Foto 1 de 2/).waitFor();
+      await dispatch('touchStart', [[cx - 25, cy], [cx + 25, cy]]);
+      await dispatch('touchMove', [[cx - 75, cy], [cx + 75, cy]]);
+      await dispatch('touchEnd', []);
+      assert(Number((await zoom.textContent()).replace('%', '')) > 200, 'two-finger pinch enlarges photo');
+      const pinchTransform = await img.evaluate(node => node.style.transform);
+      await dispatch('touchStart', [[cx, cy]]);
+      await dispatch('touchMove', [[cx + 70, cy + 20]]);
+      await dispatch('touchEnd', []);
+      assert.notEqual(await img.evaluate(node => node.style.transform), pinchTransform, 'finger pans zoomed photo');
+      await gallery.getByText(/Foto 1 de 2/).waitFor();
+      await page.getByRole('button', { name: 'Restablecer zoom', exact: true }).click();
+      await page.touchscreen.tap(cx, cy); await page.touchscreen.tap(cx, cy);
+      assert.equal(await zoom.textContent(), '300%', 'double tap zooms');
+      for (let i = 0; i < 6; i++) await page.getByRole('button', { name: 'Aumentar zoom', exact: true }).click();
+      assert.equal(await zoom.textContent(), '600%');
+      assert(await page.getByRole('button', { name: 'Aumentar zoom', exact: true }).isDisabled());
       await page.getByRole('button', { name: 'Cerrar fotos ampliadas' }).click();
       await page.getByRole('button', { name: 'Cerrar modal', exact: true }).click();
       await page.setViewportSize({ width: 1440, height: 1000 });
     }
     assert.deepEqual(errors, []);
-    console.log('Featured + inventory: full-card clicks, warranty independence, keyboard access, full-size photos, thumbnails, navigation, Escape and mobile layout passed.');
+    console.log('Featured + inventory: clickable cards, fullscreen gallery, mobile swipe/pinch/pan/double-tap, desktop wheel/drag/double-click, 6x limit, zoom reset and Escape passed.');
   } finally { await browser.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => server.close());
